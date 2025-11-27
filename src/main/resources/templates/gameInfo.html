@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Title</title>
+</head>
+<body>
+    <div>
+        <h3 th:text="${game.name}"></h3>
+        <img th:src="${game.img}">
+        <p th:text="${game.content}"></p>
+        <p th:text="${game.rating}"></p>
+    </div>
+</body>
+</html>

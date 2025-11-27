@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>游戏商店 - GameStore</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/games.css">
+</head>
+<body class="bg-gray-50">
+<div id="app">
+    <!-- 导航栏 -->
+    <header class="fixed top-0 left-0 right-0 z-50">
+        <nav class="nav-container py-4">
+            <div class="container mx-auto px-6">
+                <div class="flex justify-between items-center">
+                    <a href="/gc/f2" class="logo text-2xl font-bold">GameStore</a>
+                    <div class="flex items-center">
+                        <!-- 搜索框 -->
+                        <div class="relative">
+                            <form @submit.prevent="searchGames" class="flex">
+                                <div class="search-box rounded-button pl-10 pr-4 py-2 flex items-center">
+                                    <button type="submit" class="absolute left-3 text-gray-300">
+                                        <i class="fas fa-search"></i>
+                                    </button>
+                                    <input type="text" v-model="searchKeyword"
+                                           class="bg-transparent text-white placeholder-gray-300 outline-none w-64"
+                                           placeholder="搜索游戏...">
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- 用户菜单 -->
+                        <div v-if="!currentUser" class="ml-4">
+                            <a href="/login" class="btn-primary inline-flex items-center">
+                                <i class="fas fa-user-circle mr-2"></i>
+                                登录
+                            </a>
+                        </div>
+                        <div v-else class="ml-4 user-menu relative">
+                            <button class="btn-primary inline-flex items-center">
+                                <i class="fas fa-user-circle mr-2"></i>
+                                {{ currentUser.username }}
+                            </button>
+                            <div class="user-dropdown">
+                                <a href="/profile" class="dropdown-item">
+                                    <i class="fas fa-user mr-2"></i>个人中心
+                                </a>
+                                <a href="/logout" class="dropdown-item">
+                                    <i class="fas fa-sign-out-alt mr-2"></i>退出登录
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <!-- 消息提示 -->
+    <div v-if="toast.show" :class="['toast', toast.type]">
+        <i :class="toast.icon" class="mr-2"></i>
+        {{ toast.message }}
+    </div>
+
+    <!-- 主内容区域 -->
+    <main class="container mx-auto px-6 main-content">
+        <!-- 价格筛选 -->
+        <div class="price-filter">
+            <h3 class="font-semibold mb-3">价格筛选</h3>
+            <div class="price-buttons">
+                <button v-for="priceRange in priceRanges"
+                        :key="priceRange.value"
+                        @click="filterByPrice(priceRange.value)"
+                        :class="['price-btn', { active: currentPriceFilter === priceRange.value }]">
+                    {{ priceRange.label }}
+                </button>
+            </div>
+        </div>
+
+        <!-- 评分筛选 -->
+        <div class="rating-filter">
+            <h3 class="font-semibold mb-3">评分筛选</h3>
+            <div class="rating-buttons">
+                <button v-for="ratingRange in ratingRanges"
+                        :key="ratingRange.value"
+                        @click="filterByRating(ratingRange.value)"
+                        :class="['rating-btn', { active: currentRatingFilter === ratingRange.value }]">
+                    {{ ratingRange.label }}
+                </button>
+            </div>
+        </div>
+
+        <div class="mb-8">
+            <!-- 游戏类型标签 -->
+            <div class="category-tabs">
+                <a @click="filterByType('all')"
+                   :class="['category-tab', { active: currentFilter === 'all' }]">
+                    全部游戏
+                </a>
+                <a v-for="type in gameTypes"
+                   :key="type"
+                   @click="filterByType(type)"
+                   :class="['category-tab', { active: currentFilter === type }]">
+                    {{ type }}
+                </a>
+            </div>
+
+            <!-- 管理按钮（仅管理员可见） -->
+            <div v-if="currentUser && currentUser.role === 'admin'" class="action-buttons">
+                <button @click="openAddGameModal" class="btn-success">
+                    <i class="fas fa-plus mr-2"></i>添加游戏
+                </button>
+                <button @click="refreshGames" class="btn-secondary">
+                    <i class="fas fa-sync-alt mr-2" :class="{ 'fa-spin': loading }"></i>刷新
+                </button>
+            </div>
+        </div>
+
+        <!-- 搜索结果显示 -->
+        <div v-if="searchKeyword" class="search-results">
+            <p class="text-gray-600">
+                搜索结果：<span class="font-semibold">{{ searchKeyword }}</span>
+                <span class="text-sm">(共 {{ filteredGames.length }} 个结果)</span>
+            </p>
+            <a @click="clearSearch" class="text-primary text-sm hover:underline cursor-pointer">返回全部游戏</a>
+        </div>
+
+        <!-- 筛选状态显示 -->
+        <div v-if="hasActiveFilters" class="filter-status mb-4">
+            <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                <p class="text-sm text-blue-700">
+                    <i class="fas fa-filter mr-2"></i>
+                    当前筛选：
+                    <span v-if="currentFilter !== 'all'" class="font-semibold">{{ currentFilter }} </span>
+                    <span v-if="currentPriceFilter !== 'all'" class="font-semibold">{{ getPriceRangeLabel(currentPriceFilter) }} </span>
+                    <span v-if="currentRatingFilter !== 'all'" class="font-semibold">{{ getRatingRangeLabel(currentRatingFilter) }} </span>
+                    <a @click="clearFilters" class="text-blue-500 hover:underline cursor-pointer ml-2">清除所有筛选</a>
+                </p>
+            </div>
+        </div>
+
+        <!-- 加载状态 -->
+        <div v-if="loading" class="text-center py-12">
+            <div class="loading mx-auto mb-4"></div>
+            <p class="text-gray-500">加载中...</p>
+        </div>
+
+        <!-- 游戏列表 -->
+        <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <div v-for="game in filteredGames"
+                 :key="game.id"
+                 class="game-card">
+                <a :href="`/gc/findById?id=${game.id}`" class="block">
+                    <div class="game-image">
+                        <img :src="getImageUrl(game.img)" :alt="game.name" @error="handleImageError">
+                        <div class="game-rating">
+                            <i class="fas fa-star"></i>
+                            <span>{{ game.rating.toFixed(1) }}</span>
+                        </div>
+                        <!-- 管理员操作按钮 -->
+                        <button v-if="currentUser && currentUser.role === 'admin'"
+                                @click.stop="openEditGameModal(game, $event)"
+                                class="edit-btn">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button v-if="currentUser && currentUser.role === 'admin'"
+                                @click.stop="openDeleteGameModal(game, $event)"
+                                class="delete-btn">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                </a>
+                <div class="game-content">
+                    <h3 class="game-title">{{ game.name }}</h3>
+                    <p class="game-description">{{ game.content }}</p>
+                    <div class="game-footer">
+                        <span class="game-price">¥{{ game.price.toFixed(2) }}</span>
+                        <!-- 使用传统表单提交确保会话正确 -->
+                        <form :action="`/gc/purchase`" method="post" @submit="handlePurchaseSubmit($event, game.id)" style="display: inline;">
+                            <input type="hidden" name="gameId" :value="game.id">
+                            <button type="submit"
+                                    :disabled="hasPurchased(game.id)"
+                                    :class="['btn-primary', { 'opacity-50 cursor-not-allowed': hasPurchased(game.id) }]">
+                                {{ hasPurchased(game.id) ? '已购买' : '购买' }}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 没有游戏的提示 -->
+        <div v-if="!loading && filteredGames.length === 0" class="text-center py-12">
+            <i class="fas fa-gamepad text-4xl text-gray-400 mb-4"></i>
+            <p class="text-gray-500 text-lg">没有找到符合条件的游戏</p>
+            <button @click="clearFilters" class="btn-primary mt-4">清除筛选条件</button>
+        </div>
+    </main>
+
+    <!-- 添加游戏模态框 -->
+    <div v-if="showAddModal" class="modal-overlay active" @click.self="closeAddGameModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">添加新游戏</h3>
+                <button @click="closeAddGameModal" class="modal-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <form @submit.prevent="submitAddGame" enctype="multipart/form-data">
+                    <div class="space-y-4">
+                        <div class="form-group">
+                            <label class="form-label">游戏名称</label>
+                            <input type="text" v-model="newGame.name" required class="form-input" placeholder="输入游戏名称">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">开发者</label>
+                            <input type="text" v-model="newGame.author" required class="form-input" placeholder="输入开发者名称">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏类型</label>
+                            <input type="text" v-model="newGame.type" required class="form-input" placeholder="输入游戏类型">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏简介</label>
+                            <textarea v-model="newGame.content" required class="form-textarea" placeholder="输入游戏简介"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏评分</label>
+                            <input type="number" v-model="newGame.rating" min="0" max="5" step="0.1" required class="form-input" placeholder="0.0 - 5.0">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏价格</label>
+                            <input type="number" v-model="newGame.price" min="0" step="0.01" required class="form-input" placeholder="输入价格">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏图标</label>
+                            <input type="file" @change="handleImageUpload" accept="image/*" class="form-input file-input">
+                            <p class="text-sm text-gray-500 mt-1">支持 JPG, PNG 格式，建议尺寸 400x300</p>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏背景图</label>
+                            <input type="file" @change="handleBackgroundUpload" accept="image/*" class="form-input file-input">
+                            <p class="text-sm text-gray-500 mt-1">支持 JPG, PNG 格式，建议尺寸 1920x1080</p>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" @click="closeAddGameModal" class="btn-secondary">取消</button>
+                        <button type="submit" class="btn-primary" :disabled="addGameLoading">
+                            <span v-if="addGameLoading" class="loading mr-2"></span>
+                            添加游戏
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 编辑游戏模态框 -->
+    <div v-if="showEditModal" class="modal-overlay active" @click.self="closeEditGameModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">编辑游戏</h3>
+                <button @click="closeEditGameModal" class="modal-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <form @submit.prevent="submitEditGame">
+                    <div class="space-y-4">
+                        <input type="hidden" v-model="editingGame.id">
+                        <div class="form-group">
+                            <label class="form-label">游戏名称</label>
+                            <input type="text" v-model="editingGame.name" required class="form-input">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">开发者</label>
+                            <input type="text" v-model="editingGame.author" required class="form-input">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏类型</label>
+                            <input type="text" v-model="editingGame.type" required class="form-input">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏简介</label>
+                            <textarea v-model="editingGame.content" required class="form-textarea"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏评分</label>
+                            <input type="number" v-model="editingGame.rating" min="0" max="5" step="0.1" required class="form-input">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏价格</label>
+                            <input type="number" v-model="editingGame.price" min="0" step="0.01" required class="form-input">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" @click="closeEditGameModal" class="btn-secondary">取消</button>
+                        <button type="submit" class="btn-primary" :disabled="editGameLoading">
+                            <span v-if="editGameLoading" class="loading mr-2"></span>
+                            更新游戏
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 删除游戏确认模态框 -->
+    <div v-if="showDeleteModal" class="modal-overlay active" @click.self="closeDeleteGameModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title text-red-600">确认删除</h3>
+                <button @click="closeDeleteGameModal" class="modal-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="text-center">
+                    <i class="fas fa-exclamation-triangle text-4xl text-red-500 mb-4"></i>
+                    <p class="text-lg mb-2">确定要删除游戏 <strong>"{{ deletingGame?.name }}"</strong> 吗？</p>
+                    <p class="text-sm text-gray-500">此操作不可撤销，所有相关的购买记录也将被删除。</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" @click="closeDeleteGameModal" class="btn-secondary">取消</button>
+                <button @click="confirmDeleteGame" class="btn-danger" :disabled="deleteGameLoading">
+                    <span v-if="deleteGameLoading" class="loading mr-2"></span>
+                    确认删除
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script src="/js/games.js"></script>
+<script>
+
+gamesApp.mount('#app');
+</script>
+</body>
+</html>

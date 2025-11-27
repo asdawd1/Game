@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>个人中心 - GameStore</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet">
+    <!-- 引用外部CSS文件 -->
+    <link rel="stylesheet" th:href="@{/CSS/games.css}">
+    <style>
+        /* 保留少量必要的内联样式 */
+        .game-item.selected {
+            background-color: rgba(59, 130, 246, 0.2);
+            border-left: 3px solid var(--primary);
+        }
+
+        /* 密码强度指示器样式 */
+        .password-strength {
+            height: 4px;
+            border-radius: 2px;
+            transition: all 0.3s ease;
+        }
+
+        .password-weak {
+            background-color: #ef4444;
+        }
+
+        .password-medium {
+            background-color: #f59e0b;
+        }
+
+        .password-strong {
+            background-color: #10b981;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+<div id="app">
+    <!-- 导航栏 -->
+    <header class="fixed top-0 left-0 right-0 z-50">
+        <nav class="nav-container py-4">
+            <div class="container mx-auto px-6">
+                <div class="flex justify-between items-center">
+                    <!-- 使用与 games.html 相同的 Logo 样式 -->
+                    <a href="/gc/fAll" class="logo text-2xl font-bold">GameStore</a>
+                    <div class="flex items-center">
+                        <!-- 使用与 games.html 相同的搜索框样式 -->
+                        <div class="relative">
+                            <form @submit.prevent="searchGames" class="flex">
+                                <div class="search-box rounded-button pl-10 pr-4 py-2 flex items-center">
+                                    <button type="submit" class="absolute left-3 text-gray-300">
+                                        <i class="fas fa-search"></i>
+                                    </button>
+                                    <input type="text" v-model="searchKeyword"
+                                           class="bg-transparent text-white placeholder-gray-300 outline-none w-64"
+                                           placeholder="搜索游戏...">
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- 用户菜单 -->
+                        <div v-if="currentUser" class="ml-4 user-menu relative">
+                            <button class="btn-primary inline-flex items-center">
+                                <i class="fas fa-user-circle mr-2"></i>
+                                {{ currentUser.username }}
+                            </button>
+                            <div class="user-dropdown">
+                                <a href="/profile" class="dropdown-item">
+                                    <i class="fas fa-user mr-2"></i>个人中心
+                                </a>
+                                <a href="/logout" class="dropdown-item">
+                                    <i class="fas fa-sign-out-alt mr-2"></i>退出登录
+                                </a>
+                            </div>
+                        </div>
+                        <div v-else class="ml-4">
+                            <a href="/login" class="btn-primary inline-flex items-center">
+                                <i class="fas fa-user-circle mr-2"></i>
+                                登录
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <!-- 消息提示 -->
+    <div v-if="toast.show" :class="['toast', toast.type]">
+        <i :class="toast.icon" class="mr-2"></i>
+        {{ toast.message }}
+    </div>
+
+    <!-- 其余内容 -->
+    <main class="container mx-auto px-6 pt-24 pb-12">
+        <!-- 消息提示 -->
+        <div v-if="successMessage" class="mb-4 p-4 bg-green-100 border border-green-400 text-green-700 rounded">
+            <i class="fas fa-check-circle mr-2"></i>
+            {{ successMessage }}
+        </div>
+        <div v-if="errorMessage" class="mb-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded">
+            <i class="fas fa-exclamation-circle mr-2"></i>
+            {{ errorMessage }}
+        </div>
+
+        <div class="bg-white rounded-lg shadow-md p-6 max-w-4xl mx-auto">
+            <h1 class="text-3xl font-bold mb-6 text-center">个人中心</h1>
+
+            <div class="grid md:grid-cols-3 gap-8">
+                <!-- 用户信息 -->
+                <div class="md:col-span-1">
+                    <div class="bg-gray-50 p-4 rounded-lg">
+                        <div class="flex flex-col items-center mb-4">
+                            <div class="w-24 h-24 rounded-full bg-primary flex items-center justify-center text-white text-3xl mb-2">
+                                <i class="fas fa-user"></i>
+                            </div>
+                            <h2 class="text-xl font-semibold">{{ user.username }}</h2>
+                            <p class="text-gray-500 text-sm">{{ user.email }}</p>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex justify-between">
+                                <span class="text-gray-600">注册时间:</span>
+                                <span>{{ formatDate(user.registerDate) }}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-600">会员等级:</span>
+                                <span>普通会员</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-600">游戏数量:</span>
+                                <span>{{ userGames.length }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 主要内容 -->
+                <div class="md:col-span-2">
+                    <div class="mb-6">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-xl font-semibold border-b pb-2">我的游戏</h3>
+                            <span class="text-sm text-gray-500">共 {{ userGames.length }} 款游戏</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" v-if="userGames.length > 0">
+                            <!-- 显示用户购买的游戏 -->
+                            <div v-for="userGame in userGames" :key="userGame.id"
+                                 class="game-card bg-gray-50 rounded-lg overflow-hidden shadow-sm relative">
+                                <!-- 删除按钮 -->
+                                <button class="delete-btn absolute top-2 right-2 bg-red-500 text-white p-2 rounded-full hover:bg-red-600 z-10"
+                                        @click="openDeleteModal(userGame)"
+                                        :data-user-game-id="userGame.id">
+                                    <i class="fas fa-trash text-xs"></i>
+                                </button>
+
+                                <div class="h-32 overflow-hidden">
+                                    <img :src="getImageUrl(userGame.game.img)" :alt="userGame.game.name" class="w-full h-full object-cover" @error="handleImageError">
+                                </div>
+                                <div class="p-3">
+                                    <h4 class="font-semibold mb-1 text-gray-800">{{ userGame.game.name }}</h4>
+                                    <p class="text-gray-600 text-xs mb-2">{{ userGame.game.author }}</p>
+                                    <div class="flex items-center text-yellow-400 text-xs mb-2">
+                                        <i class="fas fa-star"></i>
+                                        <span class="ml-1 text-gray-700">{{ userGame.game.rating }}</span>
+                                    </div>
+                                    <div class="flex justify-between items-center text-sm">
+                                        <span class="text-primary font-bold">¥{{ userGame.game.price }}</span>
+                                        <span class="text-gray-500 text-xs">{{ formatDate(userGame.purchaseDate) }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-if="userGames.length === 0" class="text-center py-8 text-gray-400">
+                            <i class="fas fa-gamepad text-4xl mb-2"></i>
+                            <p class="mb-2">您还没有购买任何游戏</p>
+                            <a href="/gc/fAll" class="text-primary hover:underline">去游戏商店逛逛</a>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="text-xl font-semibold mb-4 border-b pb-2">账户设置</h3>
+                        <div class="space-y-6">
+                            <!-- 邮箱设置 -->
+                            <div class="bg-gray-50 p-4 rounded-lg">
+                                <div class="flex justify-between items-center mb-3">
+                                    <h4 class="font-semibold text-gray-800">电子邮箱</h4>
+                                    <button @click="openEmailModal()"
+                                            class="text-primary text-sm hover:underline flex items-center">
+                                        <i class="fas fa-edit mr-1"></i>修改邮箱
+                                    </button>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-gray-600">{{ user.email }}</span>
+                                    <span class="text-xs text-green-600 bg-green-100 px-2 py-1 rounded">已验证</span>
+                                </div>
+                            </div>
+
+                            <!-- 密码设置 -->
+                            <div class="bg-gray-50 p-4 rounded-lg">
+                                <div class="flex justify-between items-center mb-3">
+                                    <h4 class="font-semibold text-gray-800">密码</h4>
+                                    <button @click="openPasswordModal()"
+                                            class="text-primary text-sm hover:underline flex items-center">
+                                        <i class="fas fa-key mr-1"></i>修改密码
+                                    </button>
+                                </div>
+                                <p class="text-sm text-gray-500">最后一次修改：最近30天内</p>
+                            </div>
+
+                            <!-- 账户安全 -->
+                            <div class="bg-gray-50 p-4 rounded-lg">
+                                <h4 class="font-semibold text-gray-800 mb-3">账户安全</h4>
+                                <div class="space-y-2 text-sm">
+                                    <div class="flex justify-between items-center">
+                                        <span class="text-gray-600">登录设备</span>
+                                        <span class="text-primary cursor-pointer hover:underline">查看</span>
+                                    </div>
+                                    <div class="flex justify-between items-center">
+                                        <span class="text-gray-600">登录记录</span>
+                                        <span class="text-primary cursor-pointer hover:underline">查看</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 删除游戏确认模态框 -->
+    <div v-if="showDeleteModal" class="modal-overlay active" @click.self="closeDeleteModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="text-xl font-bold text-red-600">确认删除</h3>
+                <button @click="closeDeleteModal" class="modal-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <div class="modal-body">
+                <p class="text-gray-700 mb-2">您确定要从您的游戏库中移除 <span class="font-semibold text-red-600">{{ deletingGame?.game?.name }}</span> 吗？</p>
+                <p class="text-sm text-gray-500">此操作不可撤销，但您之后可以重新购买该游戏。</p>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" @click="closeDeleteModal"
+                        class="px-6 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors">
+                    取消
+                </button>
+                <button @click="confirmDeleteGame" :disabled="deleteLoading"
+                        class="px-6 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors disabled:opacity-50">
+                    <span v-if="deleteLoading" class="loading mr-2"></span>
+                    <i class="fas fa-trash mr-2"></i>确认删除
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 修改密码模态框 -->
+    <div v-if="showPasswordModal" class="modal-overlay active" @click.self="closePasswordModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="text-xl font-bold">修改密码</h3>
+                <button @click="closePasswordModal" class="modal-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <form @submit.prevent="submitPasswordUpdate">
+                <div class="modal-body space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">原密码</label>
+                        <input type="password" v-model="passwordForm.oldPassword" required
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                               placeholder="请输入原密码">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">新密码</label>
+                        <input type="password" v-model="passwordForm.newPassword" required
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                               placeholder="请输入新密码（至少6位）"
+                               @input="checkPasswordStrength">
+                        <div class="mt-2">
+                            <div id="passwordStrength" class="password-strength w-full"></div>
+                            <div id="passwordTips" class="text-xs text-gray-500 mt-1">{{ passwordStrengthText }}</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">确认新密码</label>
+                        <input type="password" v-model="passwordForm.confirmPassword" required
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                               placeholder="请再次输入新密码"
+                               @input="checkPasswordMatch">
+                        <div :class="['text-xs mt-1', passwordMatchClass]">{{ passwordMatchText }}</div>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" @click="closePasswordModal"
+                            class="px-6 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors">
+                        取消
+                    </button>
+                    <button type="submit" :disabled="!canSubmitPassword || passwordLoading"
+                            class="px-6 py-2 bg-primary text-white rounded-lg hover:bg-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                        <span v-if="passwordLoading" class="loading mr-2"></span>
+                        <i class="fas fa-save mr-2"></i>保存修改
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 修改邮箱模态框 -->
+    <div v-if="showEmailModal" class="modal-overlay active" @click.self="closeEmailModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="text-xl font-bold">修改邮箱</h3>
+                <button @click="closeEmailModal" class="modal-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <form @submit.prevent="submitEmailUpdate">
+                <div class="modal-body space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">当前邮箱</label>
+                        <div class="px-3 py-2 bg-gray-50 border border-gray-200 rounded-md text-gray-600">
+                            {{ user.email }}
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">新邮箱地址</label>
+                        <input type="email" v-model="emailForm.newEmail" required
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                               placeholder="请输入新的邮箱地址">
+                        <p class="text-xs text-gray-500 mt-2">修改后需要重新验证邮箱地址</p>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" @click="closeEmailModal"
+                            class="px-6 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors">
+                        取消
+                    </button>
+                    <button type="submit" :disabled="emailLoading"
+                            class="px-6 py-2 bg-primary text-white rounded-lg hover:bg-secondary transition-colors disabled:opacity-50">
+                        <span v-if="emailLoading" class="loading mr-2"></span>
+                        <i class="fas fa-save mr-2"></i>确认修改
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 页脚 -->
+    <footer class="bg-gray-800 text-white py-8">
+        <div class="container mx-auto px-6">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-8">
+                <div>
+                    <h4 class="font-bold mb-4">关于我们</h4>
+                    <ul class="space-y-2">
+                        <li><a href="#" class="hover:text-primary">公司简介</a></li>
+                        <li><a href="#" class="hover:text-primary">加入我们</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 class="font-bold mb-4">帮助中心</h4>
+                    <ul class="space-y-2">
+                        <li><a href="#" class="hover:text-primary">购买指南</a></li>
+                        <li><a href="#" class="hover:text-primary">支付方式</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 class="font-bold mb-4">服务支持</h4>
+                    <ul class="space-y-2">
+                        <li><a href="#" class="hover:text-primary">用户协议</a></li>
+                        <li><a href="#" class="hover:text-primary">隐私政策</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 class="font-bold mb-4">关注我们</h4>
+                    <div class="flex space-x-4">
+                        <a href="#" class="text-white hover:text-primary"><i class="fab fa-weixin text-xl"></i></a>
+                        <a href="#" class="text-white hover:text-primary"><i class="fab fa-weibo text-xl"></i></a>
+                        <a href="#" class="text-white hover:text-primary"><i class="fab fa-qq text-xl"></i></a>
+                    </div>
+                </div>
+            </div>
+            <div class="border-t border-gray-700 mt-8 pt-8 text-center">
+                <p>© 2024 GameStore. All rights reserved.</p>
+            </div>
+        </div>
+    </footer>
+</div>
+<script th:src="@{/js/profile.js}"></script>
+</body>
+</html>

@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>游戏详情 - GameStore</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            background-color: #0f172a;
+            min-height: 100vh;
+        }
+        .game-cover-gradient {
+            background: linear-gradient(to bottom, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.8) 100%);
+        }
+        .game-background {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+        }
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #6366f1;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .message-toast {
+            position: fixed;
+            top: 100px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 6px;
+            color: white;
+            z-index: 1001;
+            transition: all 0.3s ease;
+            max-width: 300px;
+        }
+        .message-toast.success {
+            background-color: #10b981;
+        }
+        .message-toast.error {
+            background-color: #ef4444;
+        }
+        .message-toast.warning {
+            background-color: #f59e0b;
+        }
+    </style>
+</head>
+<body class="text-white">
+<div id="app">
+    <!-- 导航栏 -->
+    <header class="fixed top-0 left-0 right-0 z-50 bg-gray-900 bg-opacity-90 backdrop-blur-sm">
+        <nav class="container mx-auto px-6 py-4">
+            <div class="flex justify-between items-center">
+                <a href="/gc/f2" class="text-2xl font-bold text-white">
+                    <span class="bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">GameStore</span>
+                </a>
+                <div class="flex items-center space-x-4">
+                    <a href="/gc/fAll" class="text-gray-300 hover:text-white transition">所有游戏</a>
+                    <div v-if="!currentUser" class="flex items-center space-x-4">
+                        <a href="/login" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg transition">登录</a>
+                    </div>
+                    <div v-else class="flex items-center space-x-4">
+                        <a href="/profile" class="text-gray-300 hover:text-white transition">
+                            <i class="fas fa-user-circle mr-2"></i>{{ currentUser.username }}
+                        </a>
+                        <a href="/logout" class="text-gray-300 hover:text-white transition">
+                            <i class="fas fa-sign-out-alt"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <!-- 消息提示 -->
+    <div v-if="toast.show" :class="['message-toast', toast.type]">
+        <i :class="toast.icon" class="mr-2"></i>
+        {{ toast.message }}
+    </div>
+
+    <!-- 加载状态 -->
+    <div v-if="loading" class="flex items-center justify-center min-h-screen">
+        <div class="text-center">
+            <div class="loading mx-auto mb-4"></div>
+            <p class="text-gray-400">加载中...</p>
+        </div>
+    </div>
+
+    <!-- 游戏详情内容 -->
+    <div v-else-if="game" class="max-w-[1440px] mx-auto">
+        <!-- 游戏封面区域 -->
+        <div class="relative h-[600px]">
+            <!-- 背景图片 -->
+            <div v-if="game.background && game.background !== '/img/backgrounds/default-bg.jpg'"
+                 class="absolute inset-0">
+                <img :src="getImageUrl(game.background)"
+                     class="w-full h-full object-cover"
+                     alt="游戏背景"
+                     @error="handleBackgroundError">
+            </div>
+            <!-- 默认背景 -->
+            <div v-else class="absolute inset-0 game-background"></div>
+
+            <div class="game-cover-gradient absolute inset-0"></div>
+            <div class="absolute bottom-8 left-8 flex items-center space-x-4">
+                <img :src="getImageUrl(game.img)"
+                     class="w-[120px] h-[120px] rounded-lg shadow-lg"
+                     alt="游戏图标"
+                     @error="handleImageError">
+                <div>
+                    <h1 class="text-4xl font-bold mb-2">{{ game.name }}</h1>
+                    <div class="flex items-center space-x-6">
+                        <span class="text-gray-300">开发商：{{ game.author }}</span>
+                        <span class="text-gray-300">类型：{{ game.type }}</span>
+                        <div class="flex items-center">
+                            <i class="fas fa-star text-yellow-400"></i>
+                            <span class="ml-1">{{ game.rating.toFixed(1) }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 游戏信息区域 -->
+        <div class="px-8 py-12">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div class="lg:col-span-2">
+                    <div class="bg-gray-800 rounded-lg p-6">
+                        <h2 class="text-2xl font-bold mb-4">游戏简介</h2>
+                        <p class="text-gray-300 leading-relaxed whitespace-pre-line">{{ game.content }}</p>
+                    </div>
+
+                    <!-- 游戏特色 -->
+                    <div class="bg-gray-800 rounded-lg p-6 mt-6">
+                        <h2 class="text-2xl font-bold mb-4">游戏特色</h2>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-palette text-blue-400 text-xl"></i>
+                                <div>
+                                    <h3 class="font-semibold">精美画面</h3>
+                                    <p class="text-gray-400 text-sm">高质量的游戏视觉效果</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-gamepad text-green-400 text-xl"></i>
+                                <div>
+                                    <h3 class="font-semibold">流畅操作</h3>
+                                    <p class="text-gray-400 text-sm">优化的游戏控制体验</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-users text-purple-400 text-xl"></i>
+                                <div>
+                                    <h3 class="font-semibold">多人联机</h3>
+                                    <p class="text-gray-400 text-sm">支持在线多人游戏</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-trophy text-yellow-400 text-xl"></i>
+                                <div>
+                                    <h3 class="font-semibold">成就系统</h3>
+                                    <p class="text-gray-400 text-sm">丰富的成就和奖励</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-1">
+                    <div class="bg-gray-800 rounded-lg p-6 sticky top-4">
+                        <div class="text-3xl font-bold mb-2 text-blue-400">¥{{ game.price.toFixed(2) }}</div>
+
+                        <!-- 购买按钮 -->
+                        <form v-if="!hasPurchased" :action="`/gc/purchase`" method="post" @submit="handlePurchaseSubmit">
+                            <input type="hidden" name="gameId" :value="game.id">
+                            <button type="submit"
+                                    :disabled="purchaseLoading"
+                                    class="w-full bg-blue-600 hover:bg-blue-700 py-3 rounded-lg transition mb-4 flex items-center justify-center font-semibold text-lg">
+                                <span v-if="purchaseLoading" class="loading mr-2"></span>
+                                {{ purchaseLoading ? '购买中...' : '立即购买' }}
+                            </button>
+                        </form>
+
+                        <!-- 已购买状态 -->
+                        <div v-else class="w-full bg-green-600 py-3 rounded-lg text-center mb-4 flex items-center justify-center font-semibold text-lg">
+                            <i class="fas fa-check-circle mr-2"></i>已购买
+                        </div>
+
+                        <div class="border-t border-gray-700 pt-4">
+                            <h3 class="font-semibold mb-3 text-xl">游戏信息</h3>
+                            <ul class="text-gray-300 space-y-3">
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">游戏名称：</span>
+                                    <span class="font-medium">{{ game.name }}</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">开发商：</span>
+                                    <span class="font-medium">{{ game.author }}</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">游戏类型：</span>
+                                    <span class="font-medium">{{ game.type }}</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">游戏评分：</span>
+                                    <span class="font-medium text-yellow-400">{{ game.rating.toFixed(1) }}/5.0</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">游戏价格：</span>
+                                    <span class="font-medium text-blue-400">¥{{ game.price.toFixed(2) }}</span>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <!-- 系统要求 -->
+                        <div class="border-t border-gray-700 pt-4 mt-4">
+                            <h3 class="font-semibold mb-3 text-xl">系统要求</h3>
+                            <ul class="text-gray-300 space-y-2 text-sm">
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">操作系统：</span>
+                                    <span>Windows 10/11</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">处理器：</span>
+                                    <span>Intel i5 或同等</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">内存：</span>
+                                    <span>8 GB RAM</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">显卡：</span>
+                                    <span>GTX 1060 或同等</span>
+                                </li>
+                                <li class="flex justify-between">
+                                    <span class="text-gray-400">存储空间：</span>
+                                    <span>20 GB 可用空间</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 游戏不存在 -->
+    <div v-else class="flex items-center justify-center min-h-screen">
+        <div class="text-center">
+            <i class="fas fa-gamepad text-6xl text-gray-400 mb-4"></i>
+            <h2 class="text-2xl font-bold text-gray-300 mb-2">游戏不存在</h2>
+            <p class="text-gray-500 mb-4">抱歉，您查找的游戏不存在或已被删除</p>
+            <a href="/gc/fAll" class="bg-blue-600 hover:bg-blue-700 px-6 py-2 rounded-lg transition">
+                返回游戏商店
+            </a>
+        </div>
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+        setup() {
+            const game = ref(null);
+            const currentUser = ref(null);
+            const hasPurchased = ref(false);
+            const loading = ref(true);
+            const purchaseLoading = ref(false);
+
+            const toast = ref({
+                show: false,
+                message: '',
+                type: 'success',
+                icon: 'fas fa-check-circle'
+            });
+
+            const showToast = (message, type = 'success') => {
+                const icons = {
+                    success: 'fas fa-check-circle',
+                    error: 'fas fa-exclamation-circle',
+                    warning: 'fas fa-exclamation-triangle'
+                };
+
+                toast.value = {
+                    show: true,
+                    message,
+                    type,
+                    icon: icons[type]
+                };
+
+                setTimeout(() => {
+                    toast.value.show = false;
+                }, 3000);
+            };
+
+            const getImageUrl = (imgPath) => {
+                if (!imgPath) {
+                    return '/img/default.jpg';
+                }
+
+                // 处理背景图片路径
+                if (imgPath.includes('backgrounds')) {
+                    // 如果已经是完整路径，直接返回
+                    if (imgPath.startsWith('/')) {
+                        return imgPath;
+                    }
+                    // 如果路径包含backgrounds但缺少前缀，添加前缀
+                    if (!imgPath.startsWith('/') && !imgPath.startsWith('http')) {
+                        return '/' + imgPath;
+                    }
+                }
+
+                // 处理普通图片路径
+                if (imgPath.startsWith('/')) {
+                    return imgPath;
+                }
+                if (!imgPath.startsWith('/') && !imgPath.startsWith('http')) {
+                    return '/' + imgPath;
+                }
+                return imgPath;
+            };
+
+            const handleImageError = (event) => {
+                console.log('图片加载失败:', event.target.src);
+                event.target.src = '/img/default.jpg';
+            };
+
+            const handleBackgroundError = (event) => {
+                console.log('背景图加载失败:', event.target.src);
+                // 尝试使用默认背景图
+                event.target.src = '/img/backgrounds/default-bg.jpg';
+                event.target.onerror = null; // 防止无限循环
+            };
+
+            const loadGameDetail = async () => {
+                const urlParams = new URLSearchParams(window.location.search);
+                const gameId = urlParams.get('id');
+
+                if (!gameId) {
+                    showToast('游戏ID不存在', 'error');
+                    loading.value = false;
+                    return;
+                }
+
+                try {
+                    // 首先尝试使用API获取游戏详情
+                    const response = await axios.get(`/gc/api/games/${gameId}`);
+                    if (response.data.success) {
+                        game.value = response.data.game;
+                        currentUser.value = response.data.currentUser;
+                        hasPurchased.value = response.data.hasPurchased;
+                        console.log('游戏数据加载成功:', game.value);
+                        console.log('背景图片路径:', game.value.background);
+                    } else {
+                        // 如果API失败，尝试传统方式
+                        await loadGameTraditional(gameId);
+                    }
+                } catch (error) {
+                    console.error('API加载游戏详情失败:', error);
+                    // 降级到传统方式
+                    await loadGameTraditional(gameId);
+                } finally {
+                    loading.value = false;
+                }
+            };
+
+            const loadGameTraditional = async (gameId) => {
+                try {
+                    const response = await fetch(`/gc/findById?id=${gameId}`);
+                    if (response.ok) {
+                        // 这里可以解析HTML响应获取数据，但比较复杂
+                        // 暂时显示错误信息
+                        showToast('获取游戏详情失败，请稍后重试', 'error');
+                    }
+                } catch (error) {
+                    console.error('传统方式加载失败:', error);
+                    showToast('加载游戏详情失败', 'error');
+                }
+            };
+
+            const handlePurchaseSubmit = (event) => {
+                if (!currentUser.value) {
+                    event.preventDefault();
+                    showToast('请先登录', 'error');
+                    setTimeout(() => {
+                        window.location.href = '/login';
+                    }, 1500);
+                    return false;
+                }
+
+                if (hasPurchased.value) {
+                    event.preventDefault();
+                    showToast('您已经购买过此游戏', 'warning');
+                    return false;
+                }
+
+                purchaseLoading.value = true;
+                showToast('正在处理购买...', 'success');
+                return true;
+            };
+
+            onMounted(() => {
+                loadGameDetail();
+            });
+
+            return {
+                game,
+                currentUser,
+                hasPurchased,
+                loading,
+                purchaseLoading,
+                toast,
+                getImageUrl,
+                handleImageError,
+                handleBackgroundError,
+                handlePurchaseSubmit,
+                showToast
+            };
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
